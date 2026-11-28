@@ -1,0 +1,35 @@
+name: Uji Otomatis
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  uji-go:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: latihan-fiber-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          # Versi mengikuti go.mod agar CI selalu sama dengan lokal.
+          go-version-file: latihan-fiber-api/go.mod
+      - run: go mod download
+      - run: go vet ./...
+      - run: go test ./... -cover
+
+  uji-frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend-pemweb2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm test

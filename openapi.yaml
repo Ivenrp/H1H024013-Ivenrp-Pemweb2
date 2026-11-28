@@ -1,0 +1,690 @@
+openapi: 3.0.3
+info:
+  title: API Praktikum Pemrograman Web II (Fiber)
+  description: |
+    Layanan pengelolaan data mahasiswa dan mata kuliah berbasis Go Fiber v3.
+    Autentikasi memakai JWT (Bearer) untuk rute mahasiswa dan API Key (header
+    `X-Api-Key`) untuk rute mata kuliah dan program studi (peninggalan Modul 7).
+  version: 1.0.0
+servers:
+  - url: http://localhost:3000/api
+    description: Server pengembangan Fiber
+  - url: https://api.contoh.ac.id/fiber/api
+    description: Server produksi (di belakang Nginx, prefiks /fiber/)
+
+tags:
+  - name: Status
+  - name: Autentikasi
+  - name: Mahasiswa
+  - name: Referensi
+  - name: Mata Kuliah
+
+paths:
+  /status:
+    get:
+      tags: [Status]
+      summary: Memeriksa apakah API aktif
+      responses:
+        '200':
+          description: API aktif
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean, example: true }
+                  pesan: { type: string, example: API Fiber aktif }
+
+  /auth/registrasi:
+    post:
+      tags: [Autentikasi]
+      summary: Mendaftarkan pengguna baru (peran otomatis mahasiswa)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InputRegistrasi'
+      responses:
+        '201':
+          description: Registrasi berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  pesan: { type: string }
+                  data: { $ref: '#/components/schemas/Pengguna' }
+        '400': { $ref: '#/components/responses/FormatBodyTidakValid' }
+        '422': { $ref: '#/components/responses/GagalValidasi' }
+
+  /auth/login:
+    post:
+      tags: [Autentikasi]
+      summary: Masuk dan memperoleh token JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InputLogin'
+      responses:
+        '200':
+          description: Login berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  pesan: { type: string }
+                  data:
+                    type: object
+                    properties:
+                      pengguna: { $ref: '#/components/schemas/Pengguna' }
+                      token: { type: string }
+                      tipe: { type: string, example: Bearer }
+        '400': { $ref: '#/components/responses/FormatBodyTidakValid' }
+        '401':
+          description: Email atau kata sandi tidak sesuai
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Galat' }
+        '422': { $ref: '#/components/responses/GagalValidasi' }
+
+  /auth/profil:
+    get:
+      tags: [Autentikasi]
+      summary: Menampilkan profil pengguna yang sedang login
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Profil ditemukan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  data: { $ref: '#/components/schemas/Pengguna' }
+        '401': { $ref: '#/components/responses/BelumTerautentikasi' }
+        '404':
+          description: Pengguna tidak ditemukan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Galat' }
+
+  /auth/segarkan:
+    post:
+      tags: [Autentikasi]
+      summary: Menerbitkan token baru dari token yang masih berlaku
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Token diperbarui
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  pesan: { type: string }
+                  data:
+                    type: object
+                    properties:
+                      token: { type: string }
+                      tipe: { type: string, example: Bearer }
+        '401': { $ref: '#/components/responses/BelumTerautentikasi' }
+
+  /auth/logout:
+    post:
+      tags: [Autentikasi]
+      summary: Mencabut token yang sedang dipakai
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Logout berhasil, token masuk daftar blokir
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  pesan: { type: string }
+                  waktu: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/BelumTerautentikasi' }
+
+  /referensi/program-studi:
+    get:
+      tags: [Referensi]
+      summary: Daftar program studi untuk dropdown formulir (JWT)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Daftar program studi beserta jumlah mahasiswa
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ProgramStudiJumlah' }
+        '401': { $ref: '#/components/responses/BelumTerautentikasi' }
+
+  /program-studi:
+    get:
+      tags: [Referensi]
+      summary: Daftar program studi (API Key, peninggalan Modul 7)
+      security:
+        - apiKeyAuth: []
+      responses:
+        '200':
+          description: Daftar program studi beserta jumlah mahasiswa
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ProgramStudiJumlah' }
+        '401': { $ref: '#/components/responses/KunciApiTidakValid' }
+
+  /mahasiswa:
+    get:
+      tags: [Mahasiswa]
+      summary: Menampilkan daftar mahasiswa (dengan pencarian dan paginasi)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: cari
+          in: query
+          description: Mencari pada nama atau NIM
+          schema: { type: string }
+        - name: angkatan
+          in: query
+          schema: { type: integer, example: 2025 }
+        - name: halaman
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: per_halaman
+          in: query
+          description: Nilai di luar 1 sampai 100 dikembalikan ke 10
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+      responses:
+        '200':
+          description: Daftar mahasiswa berhasil diambil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Mahasiswa' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '401': { $ref: '#/components/responses/BelumTerautentikasi' }
+    post:
+      tags: [Mahasiswa]
+      summary: Menambah data mahasiswa (peran admin atau dosen)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InputMahasiswa'
+      responses:
+        '201':
+          description: Data berhasil dibuat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  pesan: { type: string }
+                  data: { $ref: '#/components/schemas/Mahasiswa' }
+        '400': { $ref: '#/components/responses/FormatBodyTidakValid' }
+        '401': { $ref: '#/components/responses/BelumTerautentikasi' }
+        '403': { $ref: '#/components/responses/DilarangPeran' }
+        '422': { $ref: '#/components/responses/GagalValidasi' }
+
+  /mahasiswa/nim/{nim}:
+    get:
+      tags: [Mahasiswa]
+      summary: Mencari mahasiswa berdasarkan NIM
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: nim
+          in: path
+          required: true
+          schema: { type: string, example: H1025001 }
+      responses:
+        '200':
+          description: Data ditemukan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  data: { $ref: '#/components/schemas/Mahasiswa' }
+        '401': { $ref: '#/components/responses/BelumTerautentikasi' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+
+  /mahasiswa/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    get:
+      tags: [Mahasiswa]
+      summary: Menampilkan satu data mahasiswa
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Data ditemukan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  data: { $ref: '#/components/schemas/Mahasiswa' }
+        '400':
+          description: ID bukan angka positif
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Galat' }
+        '401': { $ref: '#/components/responses/BelumTerautentikasi' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+    put:
+      tags: [Mahasiswa]
+      summary: Memperbarui data mahasiswa (peran admin atau dosen)
+      description: Field yang tidak dikirim mempertahankan nilai lamanya.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InputMahasiswa'
+      responses:
+        '200':
+          description: Data berhasil diperbarui
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  pesan: { type: string }
+                  data: { $ref: '#/components/schemas/Mahasiswa' }
+        '400':
+          description: ID atau format body tidak valid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Galat' }
+        '401': { $ref: '#/components/responses/BelumTerautentikasi' }
+        '403': { $ref: '#/components/responses/DilarangPeran' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+        '422': { $ref: '#/components/responses/GagalValidasi' }
+    delete:
+      tags: [Mahasiswa]
+      summary: Menghapus mahasiswa secara soft delete (khusus admin)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Data dihapus (soft delete)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sukses' }
+        '400':
+          description: ID bukan angka positif
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Galat' }
+        '401': { $ref: '#/components/responses/BelumTerautentikasi' }
+        '403': { $ref: '#/components/responses/DilarangPeran' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+
+  /mahasiswa/{id}/pulihkan:
+    patch:
+      tags: [Mahasiswa]
+      summary: Memulihkan mahasiswa yang terhapus (khusus admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Data dipulihkan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  pesan: { type: string }
+                  data: { $ref: '#/components/schemas/Mahasiswa' }
+        '400':
+          description: ID bukan angka positif
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Galat' }
+        '401': { $ref: '#/components/responses/BelumTerautentikasi' }
+        '403': { $ref: '#/components/responses/DilarangPeran' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+
+  /matakuliah:
+    get:
+      tags: [Mata Kuliah]
+      summary: Daftar mata kuliah (API Key)
+      security:
+        - apiKeyAuth: []
+      responses:
+        '200':
+          description: Daftar mata kuliah
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Matakuliah' }
+        '401': { $ref: '#/components/responses/KunciApiTidakValid' }
+    post:
+      tags: [Mata Kuliah]
+      summary: Menambah mata kuliah (API Key)
+      security:
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InputMatakuliah' }
+      responses:
+        '201':
+          description: Mata kuliah ditambahkan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  pesan: { type: string }
+                  data: { $ref: '#/components/schemas/Matakuliah' }
+        '400':
+          description: Body tidak valid atau data tidak lengkap
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Galat' }
+        '401': { $ref: '#/components/responses/KunciApiTidakValid' }
+        '422':
+          description: Gagal menyimpan (kode sudah dipakai)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Galat' }
+
+  /matakuliah/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    get:
+      tags: [Mata Kuliah]
+      summary: Detail satu mata kuliah (API Key)
+      security:
+        - apiKeyAuth: []
+      responses:
+        '200':
+          description: Data ditemukan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  data: { $ref: '#/components/schemas/Matakuliah' }
+        '400':
+          description: ID tidak valid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Galat' }
+        '401': { $ref: '#/components/responses/KunciApiTidakValid' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+    put:
+      tags: [Mata Kuliah]
+      summary: Memperbarui mata kuliah (API Key)
+      security:
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InputMatakuliah' }
+      responses:
+        '200':
+          description: Mata kuliah diperbarui
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sukses: { type: boolean }
+                  pesan: { type: string }
+                  data: { $ref: '#/components/schemas/Matakuliah' }
+        '400':
+          description: ID atau body tidak valid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Galat' }
+        '401': { $ref: '#/components/responses/KunciApiTidakValid' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+        '422':
+          description: Gagal memperbarui
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Galat' }
+    delete:
+      tags: [Mata Kuliah]
+      summary: Menghapus mata kuliah (API Key)
+      security:
+        - apiKeyAuth: []
+      responses:
+        '200':
+          description: Mata kuliah dihapus
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sukses' }
+        '400':
+          description: ID tidak valid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Galat' }
+        '401': { $ref: '#/components/responses/KunciApiTidakValid' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+
+  responses:
+    BelumTerautentikasi:
+      description: Token tidak ada, salah format, kedaluwarsa, atau sudah dicabut
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Galat' }
+    KunciApiTidakValid:
+      description: API Key tidak valid atau tidak tersedia
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Galat' }
+    DilarangPeran:
+      description: Peran pengguna tidak berwenang
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Galat' }
+    TidakDitemukan:
+      description: Data tidak ditemukan
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Galat' }
+    FormatBodyTidakValid:
+      description: Body bukan JSON yang valid
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Galat' }
+    GagalValidasi:
+      description: Data gagal validasi atau gagal disimpan
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/GalatValidasi' }
+
+  schemas:
+    Sukses:
+      type: object
+      properties:
+        sukses: { type: boolean, example: true }
+        pesan: { type: string }
+    Galat:
+      type: object
+      properties:
+        sukses: { type: boolean, example: false }
+        pesan: { type: string, example: Header Authorization tidak ditemukan }
+    GalatValidasi:
+      type: object
+      properties:
+        sukses: { type: boolean, example: false }
+        pesan: { type: string, example: Data yang dikirim tidak valid }
+        galat:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string, example: Nim }
+              pesan: { type: string, example: NIM harus diawali H dan diikuti angka }
+    Meta:
+      type: object
+      properties:
+        halaman: { type: integer, example: 1 }
+        per_halaman: { type: integer, example: 10 }
+        total: { type: integer, example: 25 }
+        total_halaman: { type: integer, example: 3 }
+    InputRegistrasi:
+      type: object
+      required: [nama, email, kata_sandi]
+      properties:
+        nama: { type: string, minLength: 3, maxLength: 100, example: Eko Saputra }
+        email: { type: string, format: email, maxLength: 100 }
+        kata_sandi: { type: string, minLength: 8, format: password }
+    InputLogin:
+      type: object
+      required: [email, kata_sandi]
+      properties:
+        email: { type: string, format: email, example: admin@pemweb2.test }
+        kata_sandi: { type: string, format: password }
+    Pengguna:
+      type: object
+      properties:
+        id: { type: integer }
+        nama: { type: string }
+        email: { type: string, format: email }
+        peran:
+          type: string
+          enum: [mahasiswa, dosen, admin]
+        dibuat_pada: { type: string, format: date-time }
+        diubah_pada: { type: string, format: date-time }
+    ProgramStudi:
+      type: object
+      properties:
+        id: { type: integer }
+        kode: { type: string, example: TK }
+        nama: { type: string, example: Teknik Komputer }
+        jenjang: { type: string, example: S1 }
+        dibuat_pada: { type: string, format: date-time }
+        diubah_pada: { type: string, format: date-time }
+    ProgramStudiJumlah:
+      type: object
+      properties:
+        id: { type: integer }
+        kode: { type: string }
+        nama: { type: string }
+        jenjang: { type: string }
+        jumlah_mahasiswa: { type: integer }
+    InputMahasiswa:
+      type: object
+      required: [program_studi_id, nim, nama, email, angkatan]
+      properties:
+        program_studi_id: { type: integer, minimum: 1, example: 1 }
+        nim:
+          type: string
+          minLength: 5
+          maxLength: 20
+          pattern: '^H[0-9]+$'
+          example: H1025001
+        nama: { type: string, minLength: 3, maxLength: 100, example: Eko Saputra }
+        email: { type: string, format: email, maxLength: 100 }
+        angkatan: { type: integer, minimum: 2000, maximum: 2100, example: 2025 }
+        ipk: { type: number, format: float, minimum: 0, maximum: 4, example: 3.55 }
+        aktif: { type: boolean, default: true }
+    Mahasiswa:
+      type: object
+      properties:
+        id: { type: integer }
+        program_studi_id: { type: integer }
+        program_studi: { $ref: '#/components/schemas/ProgramStudi' }
+        nim: { type: string }
+        nama: { type: string }
+        email: { type: string, format: email }
+        angkatan: { type: integer }
+        ipk: { type: number, format: float }
+        aktif: { type: boolean }
+        dibuat_pada: { type: string, format: date-time }
+        diubah_pada: { type: string, format: date-time }
+    InputMatakuliah:
+      type: object
+      properties:
+        kode: { type: string, example: TK2101 }
+        nama: { type: string, example: Pemrograman Web II }
+        sks: { type: integer, example: 3 }
+        semester: { type: integer, example: 5 }
+    Matakuliah:
+      type: object
+      properties:
+        id: { type: integer }
+        kode: { type: string }
+        nama: { type: string }
+        sks: { type: integer }
+        semester: { type: integer }
+        dibuat_pada: { type: string, format: date-time }
+        diubah_pada: { type: string, format: date-time }

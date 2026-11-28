@@ -1,0 +1,8 @@
+node_modules
+dist
+.env.local
+
+# Berkas lingkungan lokal
+.env
+.env.*
+!.env.example
