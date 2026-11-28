@@ -2,37 +2,51 @@ package router
 
 import (
 	"github.com/gofiber/fiber/v3"
+
 	"latihan-fiber-api/internal/handler"
 	"latihan-fiber-api/internal/middleware"
 )
 
 func Daftarkan(app *fiber.App) {
 	api := app.Group("/api")
-	api.Get("/status", func(c fiber.Ctx) error { return c.JSON(fiber.Map{"sukses": true, "pesan": "API Fiber aktif"}) })
-	api.Post("/auth/registrasi", handler.Registrasi)
-	api.Post("/auth/login", handler.Login)
 
-	terlindungi := api.Group("", middleware.Autentikasi())
-	terlindungi.Get("/auth/profil", handler.Profil)
-	terlindungi.Post("/auth/segarkan", handler.SegarkanToken)
-	terlindungi.Post("/auth/logout", handler.Logout)
+	// Middleware dipasang per rute (bukan lewat api.Group("", mw)) karena
+	// Group dengan handler mendaftarkan Use pada seluruh prefiks /api sehingga
+	// ikut menjaga rute lain, termasuk rute Modul 7 yang memakai API Key.
+	autentikasi := middleware.Autentikasi()
+	kunciApi := middleware.KunciApi()
+	tulis := middleware.HanyaPeran("admin", "dosen")
+	hanyaAdmin := middleware.HanyaPeran("admin")
 
-	mahasiswa := terlindungi.Group("/mahasiswa")
-	mahasiswa.Get("/", handler.DaftarMahasiswa)
-	mahasiswa.Get("/nim/:nim", handler.CariMahasiswaByNIM)
-	mahasiswa.Get("/:id", handler.DetailMahasiswa)
-	mahasiswa.Post("/", middleware.HanyaPeran("admin", "dosen"), handler.BuatMahasiswa)
-	mahasiswa.Put("/:id", middleware.HanyaPeran("admin", "dosen"), handler.PerbaruiMahasiswa)
-	mahasiswa.Delete("/:id", middleware.HanyaPeran("admin"), handler.HapusMahasiswa)
-	mahasiswa.Patch("/:id/pulihkan", middleware.HanyaPeran("admin"), handler.PulihkanMahasiswa)
+	api.Get("/status", func(c fiber.Ctx) error {
+		return c.JSON(fiber.Map{"sukses": true, "pesan": "API Fiber aktif"})
+	})
+
+	auth := api.Group("/auth")
+	auth.Post("/registrasi", handler.Registrasi)
+	auth.Post("/login", handler.Login)
+	auth.Get("/profil", autentikasi, handler.Profil)
+	auth.Post("/segarkan", autentikasi, handler.SegarkanToken)
+	auth.Post("/logout", autentikasi, handler.Logout)
+
+	// Rujukan untuk formulir frontend (Modul 9), cukup memakai JWT.
+	api.Get("/referensi/program-studi", autentikasi, handler.DaftarProgramStudi)
+
+	mahasiswa := api.Group("/mahasiswa")
+	mahasiswa.Get("/", autentikasi, handler.DaftarMahasiswa)
+	mahasiswa.Get("/nim/:nim", autentikasi, handler.CariMahasiswaByNIM)
+	mahasiswa.Get("/:id", autentikasi, handler.DetailMahasiswa)
+	mahasiswa.Post("/", autentikasi, tulis, handler.BuatMahasiswa)
+	mahasiswa.Put("/:id", autentikasi, tulis, handler.PerbaruiMahasiswa)
+	mahasiswa.Delete("/:id", autentikasi, hanyaAdmin, handler.HapusMahasiswa)
+	mahasiswa.Patch("/:id/pulihkan", autentikasi, hanyaAdmin, handler.PulihkanMahasiswa)
 
 	// Modul 7 tetap berfungsi dengan API Key seperti sebelumnya.
-	lama := api.Group("", middleware.KunciApi())
-	matakuliah := lama.Group("/matakuliah")
-	matakuliah.Get("/", handler.DaftarMatakuliah)
-	matakuliah.Post("/", handler.BuatMatakuliah)
-	matakuliah.Get("/:id", handler.DetailMatakuliah)
-	matakuliah.Put("/:id", handler.PerbaruiMatakuliah)
-	matakuliah.Delete("/:id", handler.HapusMatakuliah)
-	lama.Get("/program-studi", handler.DaftarProgramStudi)
+	matakuliah := api.Group("/matakuliah")
+	matakuliah.Get("/", kunciApi, handler.DaftarMatakuliah)
+	matakuliah.Post("/", kunciApi, handler.BuatMatakuliah)
+	matakuliah.Get("/:id", kunciApi, handler.DetailMatakuliah)
+	matakuliah.Put("/:id", kunciApi, handler.PerbaruiMatakuliah)
+	matakuliah.Delete("/:id", kunciApi, handler.HapusMatakuliah)
+	api.Get("/program-studi", kunciApi, handler.DaftarProgramStudi)
 }

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -19,6 +20,9 @@ type Konfigurasi struct {
 	DbSandi      string
 	JwtSecret    string
 	JwtTtlMenit  int
+	CorsOrigins  []string
+	AdminEmail   string
+	AdminSandi   string
 }
 
 func Muat() Konfigurasi {
@@ -41,6 +45,11 @@ func Muat() Konfigurasi {
 		DbSandi:      ambil("DB_PASS", ""),
 		JwtSecret:    ambil("JWT_SECRET", ""),
 		JwtTtlMenit:  ttl,
+		CorsOrigins: pisahDaftar(
+			ambil("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"),
+		),
+		AdminEmail: ambil("ADMIN_EMAIL", "admin@pemweb2.test"),
+		AdminSandi: ambil("ADMIN_PASSWORD", "Admin12345"),
 	}
 }
 
@@ -52,4 +61,19 @@ func ambil(kunci string, bawaan string) string {
 	}
 
 	return nilai
+}
+
+// pisahDaftar memecah nilai berpemisah koma menjadi irisan string tanpa spasi.
+func pisahDaftar(nilai string) []string {
+	hasil := []string{}
+
+	for _, bagian := range strings.Split(nilai, ",") {
+		bagian = strings.TrimSpace(bagian)
+
+		if bagian != "" {
+			hasil = append(hasil, bagian)
+		}
+	}
+
+	return hasil
 }

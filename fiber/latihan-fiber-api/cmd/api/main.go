@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/cors"
 	"github.com/gofiber/fiber/v3/middleware/logger"
 	recoverer "github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/gofiber/fiber/v3/middleware/requestid"
@@ -21,12 +22,22 @@ func main() {
 	config.HubungkanBasisData(konf)
 	config.Migrasi()
 	config.DataAwal()
+	config.DataAdmin(konf)
 
 	app := fiber.New(fiber.Config{
 		AppName:      konf.NamaAplikasi,
 		ErrorHandler: penanganGalat,
 	})
 
+	// CORS harus menjadi middleware pertama agar permintaan preflight (OPTIONS)
+	// dijawab sebelum middleware autentikasi sempat menolaknya.
+	app.Use(cors.New(cors.Config{
+		AllowOrigins:  konf.CorsOrigins,
+		AllowMethods:  []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowHeaders:  []string{"Origin", "Content-Type", "Accept", "Authorization"},
+		ExposeHeaders: []string{"X-Waktu-Proses-Ms", "X-Request-Id"},
+		MaxAge:        600,
+	}))
 	app.Use(requestid.New())
 	app.Use(logger.New())
 	app.Use(recoverer.New())
